@@ -12,48 +12,32 @@ export interface LearningItem {
 }
 
 interface Step1LearningsProps {
-  initialItems?: LearningItem[]
+  items?: LearningItem[]
   onSave?: (items: LearningItem[]) => void
 }
 
-export function Step1Learnings({ initialItems = [], onSave }: Step1LearningsProps) {
-  const [items, setItems] = useState<LearningItem[]>(
-    initialItems.length > 0
-      ? initialItems
-      : [
-          {
-            id: '1',
-            order: 1,
-            description: 'Escrever melhor as ações estratégicas com métricas claras',
-            notes: 'Inserir métricas e metas para cada ação e projeto.',
-          },
-          {
-            id: '2',
-            order: 2,
-            description: 'Acompanhar todas as ações mensalmente em reunião formal (Acompanhamento Mensal)',
-            notes: 'A cada trimestre fazer reunião para rever as ações/metas com a diretoria.',
-          },
-          {
-            id: '3',
-            order: 3,
-            description: 'Entender a causa real do problema antes de "sair fazendo"',
-            notes: 'Entender para atender e atuar na causa raiz.',
-          },
-        ]
-  )
+export function Step1Learnings({ items: controlledItems, onSave }: Step1LearningsProps) {
+  const [localItems, setLocalItems] = useState<LearningItem[]>([])
+  const items = controlledItems !== undefined ? controlledItems : localItems
+
+  const setItems = (updated: LearningItem[]) => {
+    if (onSave) {
+      onSave(updated)
+    } else {
+      setLocalItems(updated)
+    }
+  }
 
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({})
 
   const handleChangeDescription = (id: string, text: string) => {
     const updated = items.map((item) => (item.id === id ? { ...item, description: text } : item))
     setItems(updated)
-    onSave?.(updated)
   }
 
   const handleChangeNotes = (id: string, text: string) => {
     const updated = items.map((item) => (item.id === id ? { ...item, notes: text } : item))
     setItems(updated)
-    onSave?.(updated)
   }
 
   const toggleNotes = (id: string) => {
@@ -71,7 +55,6 @@ export function Step1Learnings({ initialItems = [], onSave }: Step1LearningsProp
     const updated = [...items, newItem]
     setItems(updated)
     setExpandedNotes((prev) => ({ ...prev, [newItem.id]: true }))
-    onSave?.(updated)
   }
 
   const handleRemoveItem = (id: string) => {
@@ -79,7 +62,6 @@ export function Step1Learnings({ initialItems = [], onSave }: Step1LearningsProp
       .filter((i) => i.id !== id)
       .map((item, index) => ({ ...item, order: index + 1 }))
     setItems(updated)
-    onSave?.(updated)
   }
 
   return (
@@ -103,6 +85,11 @@ export function Step1Learnings({ initialItems = [], onSave }: Step1LearningsProp
       </div>
 
       <div className="space-y-3">
+        {items.length === 0 && (
+          <p className="text-center text-xs text-slate-400 py-8 italic border border-dashed border-slate-200 rounded-xl">
+            Nenhum aprendizado registrado ainda. Clique em &quot;Adicionar Aprendizado&quot; para começar.
+          </p>
+        )}
         {items.map((item, index) => {
           const isNoteOpen = !!expandedNotes[item.id]
           const hasNotes = Boolean(item.notes && item.notes.trim().length > 0)

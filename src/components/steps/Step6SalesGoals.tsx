@@ -18,13 +18,23 @@ const MONTHS = [
   { id: 11, name: 'Dezembro', col: 3 },
 ]
 
-export function Step6SalesGoals() {
+interface Step6SalesGoalsProps {
+  monthlyValues?: number[]
+  onSave?: (values: number[]) => void
+}
+
+export function Step6SalesGoals({ monthlyValues: controlledValues, onSave }: Step6SalesGoalsProps) {
   // Valores dos 12 meses em centavos ou numérico
-  const [monthlyValues, setMonthlyValues] = useState<number[]>([
-    329000, 252000, 269000, 329000,
-    627000, 397000, 409000, 414000,
-    431000, 416000, 403000, 382000,
-  ])
+  const [localValues, setLocalValues] = useState<number[]>(Array(12).fill(0))
+  const monthlyValues = controlledValues !== undefined ? controlledValues : localValues
+
+  const setMonthlyValues = (updated: number[]) => {
+    if (onSave) {
+      onSave(updated)
+    } else {
+      setLocalValues(updated)
+    }
+  }
 
   // Formatar número para Moeda Brasileira (R$)
   const formatCurrency = (val: number): string => {

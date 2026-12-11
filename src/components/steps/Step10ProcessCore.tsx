@@ -12,15 +12,22 @@ export interface ProcessItem {
   status: 'Pendente' | 'Em Andamento' | 'Concluído'
 }
 
-export function Step10ProcessCore() {
-  const [processes, setProcesses] = useState<ProcessItem[]>([
-    { id: '1', area: 'Central de Relacionamento', name: 'Atender Cliente', action: 'Remodelar fluxo de atendimento', owner: 'Adriana', status: 'Em Andamento' },
-    { id: '2', area: 'Central de Relacionamento', name: 'Monitorar e Reter Cliente', action: 'Criar régua de acompanhamento proativo', owner: 'Adriana', status: 'Pendente' },
-    { id: '3', area: 'Suporte', name: 'Gerir Solicitações e SLA', action: 'Adotar Jira SD e modelo de resolução ágil', owner: 'Adriana', status: 'Em Andamento' },
-    { id: '4', area: 'Implantação', name: 'Realizar Implantação (Projeto Armstrong)', action: 'Reduzir lead time de virada de sistema', owner: 'Adriana', status: 'Em Andamento' },
-    { id: '5', area: 'Desenvolvimento e Produto', name: 'Planejar Roadmap e Release', action: 'Implantar cerimônia de PO Review', owner: 'Luciano', status: 'Pendente' },
-    { id: '6', area: 'Desenvolvimento e Produto', name: 'Realizar Testes e Homologação (SQA)', action: 'Automatizar pipeline de testes de novas versões', owner: 'Luciano', status: 'Em Andamento' },
-  ])
+interface Step10ProcessCoreProps {
+  processes?: ProcessItem[]
+  onSave?: (processes: ProcessItem[]) => void
+}
+
+export function Step10ProcessCore({ processes: controlledProcesses, onSave }: Step10ProcessCoreProps) {
+  const [localProcesses, setLocalProcesses] = useState<ProcessItem[]>([])
+  const processes = controlledProcesses !== undefined ? controlledProcesses : localProcesses
+
+  const setProcesses = (updated: ProcessItem[]) => {
+    if (onSave) {
+      onSave(updated)
+    } else {
+      setLocalProcesses(updated)
+    }
+  }
 
   const [newProcess, setNewProcess] = useState({ area: '', name: '', action: '', owner: '' })
 

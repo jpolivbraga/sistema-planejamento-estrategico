@@ -1,27 +1,33 @@
 'use client'
 
 import React from 'react'
-import { Building2, Calendar, CheckCircle2, ChevronRight, FileText, Lock, ArrowLeft } from 'lucide-react'
-import { CycleStatus } from '@/types/database'
+import { Building2, Calendar, CheckCircle2, FileText, Lock, ArrowLeft, LogOut, Eye, Users } from 'lucide-react'
+import { CycleStatus, UserRole } from '@/types/database'
 
 interface HeaderProps {
   companyName: string
   cycleTitle: string
   cycleStatus: CycleStatus
+  userRole?: UserRole
   isSaved?: boolean
   onExportPdf?: () => void
   onToggleStatus?: () => void
+  onOpenObservers?: () => void
   onBackToHome?: () => void
+  onSignOut?: () => void
 }
 
 export function Header({
   companyName,
   cycleTitle,
   cycleStatus,
+  userRole = 'admin',
   isSaved = true,
   onExportPdf,
   onToggleStatus,
+  onOpenObservers,
   onBackToHome,
+  onSignOut,
 }: HeaderProps) {
   const getStatusBadge = () => {
     switch (cycleStatus) {
@@ -91,13 +97,34 @@ export function Header({
 
         {/* Ações Rápidas */}
         <div className="flex items-center gap-3">
-          <button
-            onClick={onToggleStatus}
-            className="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5"
-            title="Alterar status do planejamento"
-          >
-            Mudar Status
-          </button>
+          {userRole === 'observer' ? (
+            <span className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-slate-500" />
+              Modo Leitura
+            </span>
+          ) : (
+            <>
+              {onOpenObservers && (
+                <button
+                  type="button"
+                  onClick={onOpenObservers}
+                  className="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5"
+                  title="Convidar e gerenciar observadores desta empresa"
+                >
+                  <Users className="w-3.5 h-3.5 text-indigo-600" />
+                  Observadores
+                </button>
+              )}
+
+              <button
+                onClick={onToggleStatus}
+                className="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5"
+                title="Alterar status do planejamento"
+              >
+                Mudar Status
+              </button>
+            </>
+          )}
 
           <button
             onClick={onExportPdf}
@@ -106,6 +133,17 @@ export function Header({
             <FileText className="w-3.5 h-3.5" />
             Gerar Book em PDF
           </button>
+
+          {onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+              title="Sair da conta"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </header>

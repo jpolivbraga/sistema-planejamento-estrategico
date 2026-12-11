@@ -21,7 +21,10 @@ import {
   ListTodo,
   ExternalLink,
   ShieldCheck,
-  AlertCircle
+  AlertCircle,
+  Archive,
+  ArchiveRestore,
+  LogOut
 } from 'lucide-react'
 import { CycleStatus } from '@/types/database'
 
@@ -37,28 +40,45 @@ export interface CompanyCardData {
   kpiHealth: 'good' | 'warning' | 'alert'
   lastMeetingDate?: string
   lastUpdated: string
+  isArchived?: boolean
 }
 
 interface HomeOverviewProps {
   companies: CompanyCardData[]
   userRole: 'admin' | 'observer'
+  actualRole?: 'admin' | 'observer'
+  userName?: string
+  userEmail?: string
   onSelectCompany: (companyId: string) => void
   onOpenNewCompany: () => void
   onToggleUserRole: () => void
+  onToggleArchiveCompany?: (companyId: string) => void
+  onOpenObservers?: (companyId: string) => void
+  onSignOut?: () => void
 }
 
 export function HomeOverview({
   companies,
   userRole,
+  actualRole = 'admin',
+  userName,
+  userEmail,
   onSelectCompany,
   onOpenNewCompany,
   onToggleUserRole,
+  onToggleArchiveCompany,
+  onOpenObservers,
+  onSignOut,
 }: HomeOverviewProps) {
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | CycleStatus>('all')
+  const [archiveTab, setArchiveTab] = useState<'active' | 'archived'>('active')
+
+  const activeCompanies = companies.filter((c) => !c.isArchived)
+  const archivedCompanies = companies.filter((c) => c.isArchived)
 
   // Filtros
-  const filteredCompanies = companies.filter((c) => {
+  const filteredCompanies = (archiveTab === 'active' ? activeCompanies : archivedCompanies).filter((c) => {
     const matchesSearch =
       c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.segment.toLowerCase().includes(searchTerm.toLowerCase())
@@ -70,11 +90,11 @@ export function HomeOverview({
     return matchesSearch && matchesStatus
   })
 
-  // KPIs
-  const totalActive = companies.length
-  const totalDraft = companies.filter((c) => c.status === 'draft').length
-  const totalReview = companies.filter((c) => c.status === 'in_review').length
-  const totalApproved = companies.filter((c) => c.status === 'approved').length
+  // KPIs (considerando apenas empresas ativas)
+  const totalActive = activeCompanies.length
+  const totalDraft = activeCompanies.filter((c) => c.status === 'draft').length
+  const totalReview = activeCompanies.filter((c) => c.status === 'in_review').length
+  const totalApproved = activeCompanies.filter((c) => c.status === 'approved').length
 
   const getStatusBadge = (status: CycleStatus) => {
     switch (status) {
@@ -122,32 +142,34 @@ export function HomeOverview({
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Alternador de Perfil para Demonstração */}
-            <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-2">
-                Visão:
-              </span>
-              <button
-                onClick={onToggleUserRole}
-                className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition ${
-                  userRole === 'admin'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Admin (Consultora)
-              </button>
-              <button
-                onClick={onToggleUserRole}
-                className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition ${
-                  userRole === 'observer'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Observador (Cliente)
-              </button>
-            </div>
+            {/* Alternador de Pré-visualização (disponível apenas para Admin real) */}
+            {actualRole === 'admin' && (
+              <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-2">
+                  Visão:
+                </span>
+                <button
+                  onClick={onToggleUserRole}
+                  className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition ${
+                    userRole === 'admin'
+                      ? 'bg-white text-indigo-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Admin (Consultora)
+                </button>
+                <button
+                  onClick={onToggleUserRole}
+                  className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition ${
+                    userRole === 'observer'
+                      ? 'bg-white text-indigo-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Observador (Cliente)
+                </button>
+              </div>
+            )}
 
             {userRole === 'admin' && (
               <button
@@ -157,6 +179,26 @@ export function HomeOverview({
                 <Plus className="w-4 h-4" />
                 Nova Empresa
               </button>
+            )}
+
+            {/* Usuário Logado & Logout */}
+            {userName && (
+              <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+                <div className="text-right hidden sm:block">
+                  <p className="text-xs font-bold text-slate-800 leading-tight">{userName}</p>
+                  <p className="text-[10px] text-slate-400 leading-tight">{userEmail}</p>
+                </div>
+                {onSignOut && (
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+                    title="Sair da conta"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -326,8 +368,36 @@ export function HomeOverview({
               </p>
             </div>
 
-            {/* Filtros e Busca */}
-            <div className="flex items-center gap-2">
+            {/* Filtros, Arquivados e Busca */}
+            <div className="flex flex-wrap items-center gap-2">
+              {userRole === 'admin' && (
+                <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setArchiveTab('active')}
+                    className={`text-xs px-3 py-1 rounded-lg font-semibold transition ${
+                      archiveTab === 'active'
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Ativos ({activeCompanies.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setArchiveTab('archived')}
+                    className={`text-xs px-3 py-1 rounded-lg font-semibold transition flex items-center gap-1 ${
+                      archiveTab === 'archived'
+                        ? 'bg-white text-amber-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Archive className="w-3 h-3" />
+                    Arquivados ({archivedCompanies.length})
+                  </button>
+                </div>
+              )}
+
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                 <input
@@ -424,24 +494,60 @@ export function HomeOverview({
                   </div>
 
                   {/* Rodapé e Botão de Ação */}
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-[10px] text-slate-400">
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-slate-400 truncate">
                       Atualizado {comp.lastUpdated}
                     </span>
-                    <button
-                      onClick={() => onSelectCompany(comp.id)}
-                      className="text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-slate-900 text-white group-hover:bg-indigo-600 transition flex items-center gap-1 shadow-2xs"
-                    >
-                      {userRole === 'admin' ? 'Abrir Planejamento' : 'Consultar Book'}
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {userRole === 'admin' && onOpenObservers && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenObservers(comp.id)}
+                          className="text-xs font-medium p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 transition"
+                          title="Gerenciar Observadores"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {userRole === 'admin' && onToggleArchiveCompany && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleArchiveCompany(comp.id)}
+                          className={`text-xs font-medium px-2.5 py-1.5 rounded-xl border transition flex items-center gap-1 ${
+                            comp.isArchived
+                              ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                              : 'border-slate-200 text-slate-500 hover:text-amber-700 hover:border-amber-200 hover:bg-amber-50'
+                          }`}
+                          title={comp.isArchived ? 'Restaurar planejamento' : 'Arquivar planejamento'}
+                        >
+                          {comp.isArchived ? (
+                            <>
+                              <ArchiveRestore className="w-3.5 h-3.5" />
+                              Restaurar
+                            </>
+                          ) : (
+                            <>
+                              <Archive className="w-3.5 h-3.5" />
+                              Arquivar
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => onSelectCompany(comp.id)}
+                        className="text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-slate-900 text-white group-hover:bg-indigo-600 transition flex items-center gap-1 shadow-2xs"
+                      >
+                        {userRole === 'admin' ? 'Abrir Planejamento' : 'Consultar Book'}
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               )
             })}
 
-            {/* Card para Adicionar Nova Empresa (Admin) */}
-            {userRole === 'admin' && (
+            {/* Card para Adicionar Nova Empresa (Admin - apenas na aba Ativos) */}
+            {userRole === 'admin' && archiveTab === 'active' && (
               <button
                 onClick={onOpenNewCompany}
                 className="rounded-3xl border-2 border-dashed border-slate-200 hover:border-indigo-400 p-6 flex flex-col items-center justify-center text-center text-slate-500 hover:text-indigo-600 hover:bg-indigo-50/20 transition min-h-[260px] group"
@@ -456,6 +562,16 @@ export function HomeOverview({
                   Cadastre um novo cliente e inicie um ciclo anual com a metodologia pronta.
                 </p>
               </button>
+            )}
+
+            {archiveTab === 'archived' && filteredCompanies.length === 0 && (
+              <div className="col-span-full bg-white rounded-3xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+                <Archive className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="font-semibold text-slate-700">Nenhum planejamento arquivado</p>
+                <p className="text-slate-400 mt-1">
+                  Planejamentos arquivados aparecerão aqui e poderão ser restaurados a qualquer momento.
+                </p>
+              </div>
             )}
           </div>
         </div>

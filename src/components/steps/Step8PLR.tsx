@@ -11,54 +11,32 @@ export interface PLRItem {
 }
 
 interface Step8PLRProps {
-  initialItems?: PLRItem[]
+  items?: PLRItem[]
   onSave?: (items: PLRItem[]) => void
 }
 
-export function Step8PLR({ initialItems = [], onSave }: Step8PLRProps) {
-  const [items, setItems] = useState<PLRItem[]>(
-    initialItems.length > 0
-      ? initialItems
-      : [
-          {
-            id: '1',
-            order: 1,
-            description: 'Gatilho de EBITDA anual mínimo de 12% para abertura do pool de premiação',
-            notes: 'Caso o EBITDA não alcance o patamar mínimo, o programa não gera distribuição.',
-          },
-          {
-            id: '2',
-            order: 2,
-            description: 'Prêmio equivalente a 50% do salário nominal do colaborador por ano',
-            notes: 'Pagamento trimestral de 0,125 do salário nominal conforme atingimento das metas.',
-          },
-          {
-            id: '3',
-            order: 3,
-            description: 'Pesquisa de Satisfação NPS Relacional acima de 58 pontos',
-            notes: 'Meta por trimestre: 1º Tri 57, 2º Tri 58, 3º Tri 59, 4º Tri 60.',
-          },
-          {
-            id: '4',
-            order: 4,
-            description: 'Implantação dos 14 processos core de operações homologados no prazo',
-            notes: 'Aferido trimestralmente pelo comitê de governança.',
-          },
-        ]
-  )
+export function Step8PLR({ items: controlledItems, onSave }: Step8PLRProps) {
+  const [localItems, setLocalItems] = useState<PLRItem[]>([])
+  const items = controlledItems !== undefined ? controlledItems : localItems
+
+  const setItems = (updated: PLRItem[]) => {
+    if (onSave) {
+      onSave(updated)
+    } else {
+      setLocalItems(updated)
+    }
+  }
 
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({})
 
   const handleChangeDescription = (id: string, text: string) => {
     const updated = items.map((item) => (item.id === id ? { ...item, description: text } : item))
     setItems(updated)
-    onSave?.(updated)
   }
 
   const handleChangeNotes = (id: string, text: string) => {
     const updated = items.map((item) => (item.id === id ? { ...item, notes: text } : item))
     setItems(updated)
-    onSave?.(updated)
   }
 
   const toggleNotes = (id: string) => {
@@ -76,7 +54,6 @@ export function Step8PLR({ initialItems = [], onSave }: Step8PLRProps) {
     const updated = [...items, newItem]
     setItems(updated)
     setExpandedNotes((prev) => ({ ...prev, [newItem.id]: true }))
-    onSave?.(updated)
   }
 
   const handleRemoveItem = (id: string) => {
@@ -84,7 +61,6 @@ export function Step8PLR({ initialItems = [], onSave }: Step8PLRProps) {
       .filter((i) => i.id !== id)
       .map((item, index) => ({ ...item, order: index + 1 }))
     setItems(updated)
-    onSave?.(updated)
   }
 
   return (

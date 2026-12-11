@@ -3,26 +3,31 @@
 import React, { useState } from 'react'
 import { Plus, Trash2, ShieldCheck, AlertTriangle, TrendingUp, Skull } from 'lucide-react'
 
-type SwotType = 'strength' | 'weakness' | 'opportunity' | 'threat'
+export type SwotType = 'strength' | 'weakness' | 'opportunity' | 'threat'
 
-interface SwotItem {
+export interface SwotItem {
   id: string
   category: SwotType
   code: string
   description: string
 }
 
-export function Step4SWOT() {
-  const [items, setItems] = useState<SwotItem[]>([
-    { id: '1', category: 'strength', code: 'F1', description: 'Know-how e liderança consolidada no segmento' },
-    { id: '2', category: 'strength', code: 'F2', description: 'Soluções móveis integradas com principais ERPs' },
-    { id: '3', category: 'weakness', code: 'P1', description: 'Baixa automação de testes e lentidão em novas versões' },
-    { id: '4', category: 'weakness', code: 'P2', description: 'Baixa visibilidade da oferta de logística no canal online' },
-    { id: '5', category: 'opportunity', code: 'O1', description: 'Consultoria de Trade Marketing e Logística' },
-    { id: '6', category: 'opportunity', code: 'O2', description: 'Uso de inteligência de dados e IA nas soluções móveis' },
-    { id: '7', category: 'threat', code: 'A1', description: 'Parceiro ERP lançar módulo concorrente interno' },
-    { id: '8', category: 'threat', code: 'A2', description: 'Perda de talentos técnicos para o mercado global' },
-  ])
+interface Step4SWOTProps {
+  items?: SwotItem[]
+  onSave?: (items: SwotItem[]) => void
+}
+
+export function Step4SWOT({ items: controlledItems, onSave }: Step4SWOTProps) {
+  const [localItems, setLocalItems] = useState<SwotItem[]>([])
+  const items = controlledItems !== undefined ? controlledItems : localItems
+
+  const setItems = (updated: SwotItem[]) => {
+    if (onSave) {
+      onSave(updated)
+    } else {
+      setLocalItems(updated)
+    }
+  }
 
   const [activeCategory, setActiveCategory] = useState<SwotType>('strength')
   const [newText, setNewText] = useState('')
