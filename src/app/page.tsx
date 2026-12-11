@@ -1,28 +1,124 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
+import { getCurrentUserContext, signOutUser, AuthenticatedUserContext } from '@/lib/supabase/auth'
+import {
+  fetchPortfolioCompanies,
+  fetchCycleFullData,
+  createCompanyAndCycle,
+  toggleCompanyArchive,
+  updateCycleStatus,
+  updateCycleStepStatus,
+  updateGeneralData,
+  saveStep1Note,
+  saveLearnings,
+  saveBCGItems,
+  saveIdentity,
+  saveSWOTItems,
+  saveBSCObjectives,
+  saveSalesGoals,
+  savePLRItems,
+  saveProcessMappings,
+  saveActions,
+} from '@/lib/supabase/pe-service'
 import { Header } from '@/components/layout/Header'
 import { SidebarSteps, ActiveTabType } from '@/components/layout/SidebarSteps'
 import { StepGuidance } from '@/components/steps/StepGuidance'
-import { Step1Learnings } from '@/components/steps/Step1Learnings'
-import { Step2BCG } from '@/components/steps/Step2BCG'
-import { Step3Identity } from '@/components/steps/Step3Identity'
-import { Step4SWOT } from '@/components/steps/Step4SWOT'
-import { Step5BSC } from '@/components/steps/Step5BSC'
+import { Step1Learnings, LearningItem } from '@/components/steps/Step1Learnings'
+import { Step2BCG, BCGItem } from '@/components/steps/Step2BCG'
+import { Step3Identity, IdentityData } from '@/components/steps/Step3Identity'
+import { Step4SWOT, SwotItem } from '@/components/steps/Step4SWOT'
+import { Step5BSC, BSCObjective } from '@/components/steps/Step5BSC'
 import { Step6SalesGoals } from '@/components/steps/Step6SalesGoals'
-import { Step8PLR } from '@/components/steps/Step8PLR'
-import { Step10ProcessCore } from '@/components/steps/Step10ProcessCore'
+import { Step8PLR, PLRItem } from '@/components/steps/Step8PLR'
+import { Step10ProcessCore, ProcessItem } from '@/components/steps/Step10ProcessCore'
 import { Step11ActionPlan, ActionItem } from '@/components/steps/Step11ActionPlan'
 import { GeneralDataView } from '@/components/steps/GeneralDataView'
 import { HomeOverview, CompanyCardData } from '@/components/dashboard/HomeOverview'
 import { NewCompanyModal } from '@/components/dashboard/NewCompanyModal'
+import { ObserversModal } from '@/components/dashboard/ObserversModal'
 import { CycleStatus, StepStatus, METHODOLOGY_STEPS, GeneralDataState } from '@/types/database'
-import { BookOpen, FileCheck, Printer, Users, DollarSign, Target, Calendar, Building2 } from 'lucide-react'
+import { BookOpen, FileCheck, Printer, Loader2 } from 'lucide-react'
 
 export default function Dashboard() {
+  const router = useRouter()
+  const [authLoading, setAuthLoading] = useState(true)
+  const [userContext, setUserContext] = useState<AuthenticatedUserContext | null>(null)
+
   const [viewMode, setViewMode] = useState<'home' | 'workspace'>('home')
-  const [userRole, setUserRole] = useState<'admin' | 'observer'>('admin')
+  const [userRole, setUserRole] = useState<'admin' | 'observer'>('observer')
   const [isNewCompanyModalOpen, setIsNewCompanyModalOpen] = useState(false)
+  const [observersCompanyId, setObserversCompanyId] = useState<string | null>(null)
+  const [cycleIdByCompany, setCycleIdByCompany] = useState<Record<string, string>>({})
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false)
+  const [dbError, setDbError] = useState<string | null>(null)
+  const autoSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+
+  const scheduleAutoSave = useCallback(
+    (key: string, saveFn: () => Promise<void>) => {
+      if (userContext?.role !== 'admin') return
+      setIsSaved(false)
+      if (autoSaveTimers.current[key]) {
+        clearTimeout(autoSaveTimers.current[key])
+      }
+      autoSaveTimers.current[key] = setTimeout(async () => {
+        try {
+          await saveFn()
+          setIsSaved(true)
+        } catch (err) {
+          console.error('Erro no auto-save:', err)
+          setIsSaved(true)
+        }
+      }, 800)
+    },
+    [userContext?.role]
+  )
+
+  useEffect(() => {
+    let active = true
+    async function loadAuthAndPortfolio() {
+      const ctx = await getCurrentUserContext()
+      if (!active) return
+      if (!ctx) {
+        router.push('/login')
+        return
+      }
+      setUserContext(ctx)
+      setUserRole(ctx.role)
+
+      try {
+        const snapshot = await fetchPortfolioCompanies()
+        if (!active) return
+        setCompanies(snapshot.companies)
+        setCycleIdByCompany(snapshot.cycleIdByCompany)
+        setCompanyStepsStatus(snapshot.stepsStatusByCompany)
+        setCompanyGeneralData(snapshot.generalDataByCompany)
+        if (snapshot.companies.length > 0) {
+          setSelectedCompanyId(snapshot.companies[0].id)
+        }
+      } catch (err) {
+        if (!active) return
+        setDbError(
+          err instanceof Error
+            ? err.message
+            : 'Erro ao carregar dados do Supabase. Verifique se a migration SQL foi executada.'
+        )
+      } finally {
+        if (active) setAuthLoading(false)
+      }
+    }
+    loadAuthAndPortfolio()
+    return () => {
+      active = false
+    }
+  }, [router])
+
+  const handleSignOut = async () => {
+    await signOutUser()
+    router.push('/login')
+    router.refresh()
+  }
 
   // 1. ISOLAMENTO DE DADOS: Status das Etapas por Empresa (company_id)
   const [companyStepsStatus, setCompanyStepsStatus] = useState<Record<string, Record<number, StepStatus>>>({
@@ -306,17 +402,21 @@ export default function Dashboard() {
     11: 'not_started',
   }
 
+  const fallbackYear = activeCompany?.year || new Date().getFullYear()
+
   const activeGeneralData = companyGeneralData[selectedCompanyId] || {
-    startDate: `${activeCompany.year}-01-01`,
-    endDate: `${activeCompany.year}-12-31`,
-    companyName: activeCompany.name,
-    segment: activeCompany.segment,
-    year: activeCompany.year,
+    startDate: `${fallbackYear}-01-01`,
+    endDate: `${fallbackYear}-12-31`,
+    companyName: activeCompany?.name || '',
+    segment: activeCompany?.segment || '',
+    year: fallbackYear,
     cnpj: '',
-    participants: ['Liderança'],
+    participants: [],
   }
 
   const activeActions = companyActions[selectedCompanyId] || []
+
+  const activeCycleId = cycleIdByCompany[selectedCompanyId]
 
   // Atualização isolada do status de uma etapa para a empresa ATIVA
   const handleUpdateStepStatus = (stepNumber: number, newStatus: StepStatus) => {
@@ -339,6 +439,12 @@ export default function Dashboard() {
     setCompanies((prev) =>
       prev.map((c) => (c.id === selectedCompanyId ? { ...c, completedStepsCount: completedCount } : c))
     )
+
+    if (activeCycleId && userContext?.role === 'admin') {
+      scheduleAutoSave(`step_status_${activeCycleId}_${stepNumber}`, () =>
+        updateCycleStepStatus(activeCycleId, stepNumber, newStatus)
+      )
+    }
   }
 
   // Atualização isolada dos Dados Gerais da empresa ATIVA
@@ -355,6 +461,12 @@ export default function Dashboard() {
           : c
       )
     )
+
+    if (activeCycleId && userContext?.role === 'admin') {
+      scheduleAutoSave(`general_data_${activeCycleId}`, () =>
+        updateGeneralData(selectedCompanyId, activeCycleId, updated)
+      )
+    }
   }
 
   // Atualização isolada das Ações Estratégicas da empresa ATIVA
@@ -367,7 +479,98 @@ export default function Dashboard() {
     setCompanies((prev) =>
       prev.map((c) => (c.id === selectedCompanyId ? { ...c, totalActionsCount: updatedActions.length } : c))
     )
+
+    if (activeCycleId && userContext?.role === 'admin') {
+      scheduleAutoSave(`actions_${activeCycleId}`, () => saveActions(activeCycleId, updatedActions))
+    }
   }
+
+  // 4. ISOLAMENTO DE DADOS: Conteúdo de cada etapa por Empresa (company_id)
+  const [companyLearnings, setCompanyLearnings] = useState<Record<string, LearningItem[]>>({
+    maxima: [
+      { id: '1', order: 1, description: 'Escrever melhor as ações estratégicas com métricas claras', notes: 'Inserir métricas e metas para cada ação e projeto.' },
+      { id: '2', order: 2, description: 'Acompanhar todas as ações mensalmente em reunião formal (Acompanhamento Mensal)', notes: 'A cada trimestre fazer reunião para rever as ações/metas com a diretoria.' },
+      { id: '3', order: 3, description: 'Entender a causa real do problema antes de "sair fazendo"', notes: 'Entender para atender e atuar na causa raiz.' },
+    ],
+  })
+
+  const [companyStep1Notes, setCompanyStep1Notes] = useState<Record<string, string>>({})
+
+  const [companyBCG, setCompanyBCG] = useState<Record<string, BCGItem[]>>({
+    maxima: [
+      { id: '1', name: 'maxPedido (WinThor)', quadrant: 'cash_cow' },
+      { id: '2', name: 'maxGestão', quadrant: 'cash_cow' },
+      { id: '3', name: 'maxRoteirizador', quadrant: 'star' },
+      { id: '4', name: 'maxMotorista', quadrant: 'star' },
+      { id: '5', name: 'maxPronta Entrega', quadrant: 'dog' },
+      { id: '6', name: 'maxFarma', quadrant: 'dog' },
+      { id: '7', name: 'maxPedido (Outros ERPs)', quadrant: 'question_mark' },
+      { id: '8', name: 'maxPromotor', quadrant: 'question_mark' },
+    ],
+  })
+
+  const [companyIdentity, setCompanyIdentity] = useState<Record<string, IdentityData>>({
+    maxima: {
+      mission: 'Fortalecer o crescimento dos clientes através de soluções móveis para os segmentos da cadeia de abastecimento.',
+      vision: 'Ser reconhecida como empresa líder em soluções móveis no mercado nacional, superando a receita líquida de 47 milhões até 2021.',
+      values: ['Simplicidade nos relacionamentos', 'Respeito ao ser humano', 'Comprometimento com as demandas do cliente e com o resultado', 'Trabalho em equipe'],
+    },
+  })
+
+  const [companySWOT, setCompanySWOT] = useState<Record<string, SwotItem[]>>({
+    maxima: [
+      { id: '1', category: 'strength', code: 'F1', description: 'Know-how e liderança consolidada no segmento' },
+      { id: '2', category: 'strength', code: 'F2', description: 'Soluções móveis integradas com principais ERPs' },
+      { id: '3', category: 'weakness', code: 'P1', description: 'Baixa automação de testes e lentidão em novas versões' },
+      { id: '4', category: 'weakness', code: 'P2', description: 'Baixa visibilidade da oferta de logística no canal online' },
+      { id: '5', category: 'opportunity', code: 'O1', description: 'Consultoria de Trade Marketing e Logística' },
+      { id: '6', category: 'opportunity', code: 'O2', description: 'Uso de inteligência de dados e IA nas soluções móveis' },
+      { id: '7', category: 'threat', code: 'A1', description: 'Parceiro ERP lançar módulo concorrente interno' },
+      { id: '8', category: 'threat', code: 'A2', description: 'Perda de talentos técnicos para o mercado global' },
+    ],
+  })
+
+  const [companyBSC, setCompanyBSC] = useState<Record<string, BSCObjective[]>>({
+    maxima: [
+      { id: '1', perspective: 'financial', code: 'F1', title: 'Manter o Crescimento com Lucratividade Sustentável' },
+      { id: '2', perspective: 'financial', code: 'F2', title: 'Reduzir Custos' },
+      { id: '3', perspective: 'financial', code: 'F3', title: 'Aumentar Receitas' },
+      { id: '4', perspective: 'market', code: 'M1', title: 'Superar as Expectativas dos Clientes' },
+      { id: '5', perspective: 'market', code: 'M2', title: 'Fortalecer a Marca como Líder no Mercado de Atuação' },
+      { id: '6', perspective: 'market', code: 'M3', title: 'Consolidar a Liderança no Setor de Distribuição' },
+      { id: '7', perspective: 'processes', subArea: 'Atendimento', code: 'PI1', title: 'Garantir Qualidade dos Produtos e Serviços' },
+      { id: '8', perspective: 'processes', subArea: 'Atendimento', code: 'PI2', title: 'Entender e Atender às Necessidades do Cliente' },
+      { id: '9', perspective: 'processes', subArea: 'Operações', code: 'PI3', title: 'Aumentar Eficiência e Eficácia Operacional' },
+      { id: '10', perspective: 'processes', subArea: 'Operações', code: 'PI4', title: 'Garantir a Conformidade dos Processos' },
+      { id: '11', perspective: 'learning', code: 'AC1', title: 'Atrair e Reter Talentos' },
+      { id: '12', perspective: 'learning', code: 'AC2', title: 'Desenvolver Competências Necessárias para o Negócio' },
+      { id: '13', perspective: 'learning', code: 'AC3', title: 'Desenvolver Cultura Voltada à Inovação' },
+    ],
+  })
+
+  const [companySalesGoals, setCompanySalesGoals] = useState<Record<string, number[]>>({
+    maxima: [329000, 252000, 269000, 329000, 627000, 397000, 409000, 414000, 431000, 416000, 403000, 382000],
+  })
+
+  const [companyPLR, setCompanyPLR] = useState<Record<string, PLRItem[]>>({
+    maxima: [
+      { id: '1', order: 1, description: 'Gatilho de EBITDA anual mínimo de 12% para abertura do pool de premiação', notes: 'Caso o EBITDA não alcance o patamar mínimo, o programa não gera distribuição.' },
+      { id: '2', order: 2, description: 'Prêmio equivalente a 50% do salário nominal do colaborador por ano', notes: 'Pagamento trimestral de 0,125 do salário nominal conforme atingimento das metas.' },
+      { id: '3', order: 3, description: 'Pesquisa de Satisfação NPS Relacional acima de 58 pontos', notes: 'Meta por trimestre: 1º Tri 57, 2º Tri 58, 3º Tri 59, 4º Tri 60.' },
+      { id: '4', order: 4, description: 'Implantação dos 14 processos core de operações homologados no prazo', notes: 'Aferido trimestralmente pelo comitê de governança.' },
+    ],
+  })
+
+  const [companyProcesses, setCompanyProcesses] = useState<Record<string, ProcessItem[]>>({
+    maxima: [
+      { id: '1', area: 'Central de Relacionamento', name: 'Atender Cliente', action: 'Remodelar fluxo de atendimento', owner: 'Adriana', status: 'Em Andamento' },
+      { id: '2', area: 'Central de Relacionamento', name: 'Monitorar e Reter Cliente', action: 'Criar régua de acompanhamento proativo', owner: 'Adriana', status: 'Pendente' },
+      { id: '3', area: 'Suporte', name: 'Gerir Solicitações e SLA', action: 'Adotar Jira SD e modelo de resolução ágil', owner: 'Adriana', status: 'Em Andamento' },
+      { id: '4', area: 'Implantação', name: 'Realizar Implantação (Projeto Armstrong)', action: 'Reduzir lead time de virada de sistema', owner: 'Adriana', status: 'Em Andamento' },
+      { id: '5', area: 'Desenvolvimento e Produto', name: 'Planejar Roadmap e Release', action: 'Implantar cerimônia de PO Review', owner: 'Luciano', status: 'Pendente' },
+      { id: '6', area: 'Desenvolvimento e Produto', name: 'Realizar Testes e Homologação (SQA)', action: 'Automatizar pipeline de testes de novas versões', owner: 'Luciano', status: 'Em Andamento' },
+    ],
+  })
 
   // Orientações didáticas
   const guidanceData: Record<
@@ -383,8 +586,6 @@ export default function Dashboard() {
         'Os clientes e parceiros ficaram satisfeitos com o processo?',
         'O que não deu certo? Registre observações de causa-raiz para cada tópico.',
       ],
-      example:
-        'Exemplo real: "Não tratar ação estratégica de alta prioridade apenas como tarefa simples da rotina diária, e sim como Projeto com responsável e cobrança mensal."',
     },
     2: {
       title: 'Matriz BCG (Portfólio de Produtos e Serviços)',
@@ -479,6 +680,7 @@ export default function Dashboard() {
   }
 
   const handleToggleStatus = () => {
+    if (!activeCompany || userContext?.role !== 'admin') return
     let nextStatus: CycleStatus = 'draft'
     if (activeCompany.status === 'draft') nextStatus = 'in_review'
     else if (activeCompany.status === 'in_review') nextStatus = 'approved'
@@ -487,86 +689,193 @@ export default function Dashboard() {
     setCompanies(
       companies.map((c) => (c.id === activeCompany.id ? { ...c, status: nextStatus } : c))
     )
+
+    if (activeCycleId) {
+      scheduleAutoSave(`cycle_status_${activeCycleId}`, () =>
+        updateCycleStatus(activeCycleId, nextStatus)
+      )
+    }
   }
 
-  const handleSelectCompanyFromHome = (companyId: string) => {
+  const handleSelectCompanyFromHome = async (companyId: string) => {
     setSelectedCompanyId(companyId)
     setViewMode('workspace')
+    const cyId = cycleIdByCompany[companyId]
+    if (!cyId) return
+
+    setLoadingWorkspace(true)
+    try {
+      const full = await fetchCycleFullData(cyId)
+      setCompanyStep1Notes((prev) => ({ ...prev, [companyId]: full.step1Note }))
+      setCompanyLearnings((prev) => ({ ...prev, [companyId]: full.learnings }))
+      setCompanyBCG((prev) => ({ ...prev, [companyId]: full.bcg }))
+      setCompanyIdentity((prev) => ({ ...prev, [companyId]: full.identity }))
+      setCompanySWOT((prev) => ({ ...prev, [companyId]: full.swot }))
+      setCompanyBSC((prev) => ({ ...prev, [companyId]: full.bsc }))
+      setCompanySalesGoals((prev) => ({ ...prev, [companyId]: full.salesGoals }))
+      setCompanyPLR((prev) => ({ ...prev, [companyId]: full.plr }))
+      setCompanyProcesses((prev) => ({ ...prev, [companyId]: full.processes }))
+      setCompanyActions((prev) => ({ ...prev, [companyId]: full.actions }))
+    } catch (err) {
+      console.error('Erro ao carregar dados do ciclo:', err)
+    } finally {
+      setLoadingWorkspace(false)
+    }
   }
 
-  const handleCreateCompany = (newComp: { name: string; cnpj: string; segment: string; year: number }) => {
-    const newId = `comp_${Date.now()}`
-    const created: CompanyCardData = {
-      id: newId,
-      name: newComp.name,
-      segment: newComp.segment || 'Geral',
-      cycleTitle: `Planejamento Estratégico ${newComp.year}`,
-      year: newComp.year,
-      status: 'draft',
-      completedStepsCount: 1,
-      totalActionsCount: 0,
-      kpiHealth: 'good',
-      lastUpdated: 'agora',
+  const handleToggleArchiveCompany = async (companyId: string) => {
+    const target = companies.find((c) => c.id === companyId)
+    if (!target || userContext?.role !== 'admin') return
+    const nextArchived = !target.isArchived
+
+    setCompanies((prev) =>
+      prev.map((c) => (c.id === companyId ? { ...c, isArchived: nextArchived } : c))
+    )
+
+    try {
+      await toggleCompanyArchive(companyId, nextArchived)
+    } catch (err) {
+      console.error('Erro ao arquivar empresa:', err)
     }
+  }
 
-    setCompanies([created, ...companies])
-    setSelectedCompanyId(newId)
-
-    // Inicialização isolada da nova empresa
-    setCompanyStepsStatus((prev) => ({
-      ...prev,
-      [newId]: {
-        1: 'in_progress',
-        2: 'not_started',
-        3: 'not_started',
-        4: 'not_started',
-        5: 'not_started',
-        6: 'not_started',
-        7: 'not_started',
-        8: 'not_applicable',
-        9: 'not_applicable',
-        10: 'not_applicable',
-        11: 'not_started',
-      },
-    }))
-
-    setCompanyGeneralData((prev) => ({
-      ...prev,
-      [newId]: {
-        startDate: `${newComp.year}-01-01`,
-        endDate: `${newComp.year}-12-31`,
-        companyName: newComp.name,
-        segment: newComp.segment || 'Geral',
+  const handleCreateCompany = async (newComp: { name: string; cnpj: string; segment: string; year: number }) => {
+    try {
+      const { companyId: newId, cycleId } = await createCompanyAndCycle({
+        name: newComp.name,
+        cnpj: newComp.cnpj,
+        segment: newComp.segment,
         year: newComp.year,
-        cnpj: newComp.cnpj || '',
-        participants: ['Consultor Líder'],
-      },
-    }))
+        userId: userContext?.id,
+      })
 
-    setCompanyActions((prev) => ({
-      ...prev,
-      [newId]: [],
-    }))
+      const created: CompanyCardData = {
+        id: newId,
+        name: newComp.name,
+        segment: newComp.segment || 'Geral',
+        cycleTitle: `Planejamento Estratégico ${newComp.year}`,
+        year: newComp.year,
+        status: 'draft',
+        completedStepsCount: 0,
+        totalActionsCount: 0,
+        kpiHealth: 'good',
+        lastUpdated: 'agora',
+        isArchived: false,
+      }
 
-    setViewMode('workspace')
+      setCompanies([created, ...companies])
+      setCycleIdByCompany((prev) => ({ ...prev, [newId]: cycleId }))
+      setSelectedCompanyId(newId)
+
+      setCompanyStepsStatus((prev) => ({
+        ...prev,
+        [newId]: {
+          1: 'not_started',
+          2: 'not_started',
+          3: 'not_started',
+          4: 'not_started',
+          5: 'not_started',
+          6: 'not_started',
+          7: 'not_started',
+          8: 'not_started',
+          9: 'not_started',
+          10: 'not_started',
+          11: 'not_started',
+        },
+      }))
+
+      setCompanyGeneralData((prev) => ({
+        ...prev,
+        [newId]: {
+          startDate: '',
+          endDate: '',
+          companyName: newComp.name,
+          segment: newComp.segment || '',
+          year: newComp.year,
+          cnpj: newComp.cnpj || '',
+          participants: [],
+        },
+      }))
+
+      setCompanyLearnings((prev) => ({ ...prev, [newId]: [] }))
+      setCompanyStep1Notes((prev) => ({ ...prev, [newId]: '' }))
+      setCompanyBCG((prev) => ({ ...prev, [newId]: [] }))
+      setCompanyIdentity((prev) => ({ ...prev, [newId]: { mission: '', vision: '', values: [] } }))
+      setCompanySWOT((prev) => ({ ...prev, [newId]: [] }))
+      setCompanyBSC((prev) => ({ ...prev, [newId]: [] }))
+      setCompanySalesGoals((prev) => ({ ...prev, [newId]: Array(12).fill(0) }))
+      setCompanyPLR((prev) => ({ ...prev, [newId]: [] }))
+      setCompanyProcesses((prev) => ({ ...prev, [newId]: [] }))
+      setCompanyActions((prev) => ({ ...prev, [newId]: [] }))
+
+      setActiveTab('general_data')
+      setCurrentStep(1)
+      setViewMode('workspace')
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Erro ao criar empresa no Supabase.')
+    }
+  }
+
+  // TELA DE CARREGAMENTO DE SESSÃO
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3 text-slate-600">
+        <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+        <p className="text-xs font-medium">Verificando sessão e permissões...</p>
+      </div>
+    )
   }
 
   // RENDERIZAÇÃO DA TELA INICIAL (HUB GERAL)
   if (viewMode === 'home') {
     return (
       <>
+        {dbError && (
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-xs text-amber-900 flex items-center justify-between">
+            <span>
+              <strong>Aviso Supabase:</strong> {dbError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDbError(null)}
+              className="text-amber-700 underline font-semibold"
+            >
+              Fechar
+            </button>
+          </div>
+        )}
         <HomeOverview
           companies={companies}
           userRole={userRole}
+          actualRole={userContext?.role || 'observer'}
+          userName={userContext?.fullName}
+          userEmail={userContext?.email}
           onSelectCompany={handleSelectCompanyFromHome}
           onOpenNewCompany={() => setIsNewCompanyModalOpen(true)}
-          onToggleUserRole={() => setUserRole(userRole === 'admin' ? 'observer' : 'admin')}
+          onToggleUserRole={() => {
+            if (userContext?.role === 'admin') {
+              setUserRole(userRole === 'admin' ? 'observer' : 'admin')
+            }
+          }}
+          onToggleArchiveCompany={handleToggleArchiveCompany}
+          onOpenObservers={(companyId) => setObserversCompanyId(companyId)}
+          onSignOut={handleSignOut}
         />
         <NewCompanyModal
           isOpen={isNewCompanyModalOpen}
           onClose={() => setIsNewCompanyModalOpen(false)}
           onSave={handleCreateCompany}
         />
+        {observersCompanyId && (
+          <ObserversModal
+            isOpen={Boolean(observersCompanyId)}
+            companyId={observersCompanyId}
+            companyName={
+              companies.find((c) => c.id === observersCompanyId)?.name || 'Empresa'
+            }
+            onClose={() => setObserversCompanyId(null)}
+          />
+        )}
       </>
     )
   }
@@ -584,13 +893,16 @@ export default function Dashboard() {
       {/* Header com Status, Auto-save e Voltar ao Painel Geral */}
       <div className="no-print">
         <Header
-          companyName={activeGeneralData.companyName || activeCompany.name}
-          cycleTitle={activeCompany.cycleTitle}
-          cycleStatus={activeCompany.status}
+          companyName={activeGeneralData.companyName || activeCompany?.name || ''}
+          cycleTitle={activeCompany?.cycleTitle || `Planejamento Estratégico ${activeGeneralData.year}`}
+          cycleStatus={activeCompany?.status || 'draft'}
+          userRole={userRole}
           isSaved={isSaved}
           onToggleStatus={handleToggleStatus}
+          onOpenObservers={() => setObserversCompanyId(selectedCompanyId)}
           onExportPdf={() => setShowBookModal(true)}
           onBackToHome={() => setViewMode('home')}
+          onSignOut={handleSignOut}
         />
       </div>
 
@@ -609,51 +921,176 @@ export default function Dashboard() {
 
         {/* Conteúdo Central */}
         <main className="flex-1 p-8 max-w-6xl mx-auto w-full overflow-y-auto no-print">
-          {/* ABA 1: DADOS GERAIS (ISOLADO POR EMPRESA) */}
-          {activeTab === 'general_data' && (
-            <GeneralDataView
-              data={activeGeneralData}
-              stepsStatus={activeStepsStatus}
-              onChange={handleUpdateGeneralData}
-            />
-          )}
-
-          {/* ABA 2: AS 11 ETAPAS METODOLÓGICAS (ISOLADO POR EMPRESA) */}
-          {activeTab === 'methodology' && (
+          {loadingWorkspace ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-16 flex flex-col items-center justify-center gap-3 text-slate-500">
+              <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+              <p className="text-xs font-medium">Carregando dados do planejamento no Supabase...</p>
+            </div>
+          ) : (
             <>
-              {/* Orientações Metodológicas do Topo (com suporte a Não se Aplica nas etapas 8, 9 e 10) */}
-              <StepGuidance
-                stepNumber={currentStep}
-                title={activeGuidance.title}
-                explanation={activeGuidance.explanation}
-                questions={activeGuidance.questions}
-                example={activeGuidance.example}
-                isOptional={activeGuidance.isOptional}
-                isNotApplicable={activeStepsStatus[currentStep] === 'not_applicable'}
-                onToggleNotApplicable={() => {
-                  const currentSt = activeStepsStatus[currentStep]
-                  handleUpdateStepStatus(
-                    currentStep,
-                    currentSt === 'not_applicable' ? 'in_progress' : 'not_applicable'
-                  )
-                }}
-              />
-
-              {/* Renderização Condicional da Etapa Ativa */}
-              {currentStep === 1 && <Step1Learnings />}
-              {currentStep === 2 && <Step2BCG />}
-              {currentStep === 3 && <Step3Identity />}
-              {currentStep === 4 && <Step4SWOT />}
-              {currentStep === 5 && <Step5BSC />}
-              {currentStep === 6 && <Step6SalesGoals />}
-              {currentStep === 8 && <Step8PLR />}
-              {currentStep === 10 && <Step10ProcessCore />}
-              {currentStep === 11 && (
-                <Step11ActionPlan
-                  actions={activeActions}
-                  onUpdateActions={handleUpdateActions}
+              {/* ABA 1: DADOS GERAIS (ISOLADO POR EMPRESA) */}
+              {activeTab === 'general_data' && (
+                <GeneralDataView
+                  data={activeGeneralData}
+                  stepsStatus={activeStepsStatus}
+                  onChange={handleUpdateGeneralData}
                 />
               )}
+
+              {/* ABA 2: AS 11 ETAPAS METODOLÓGICAS (ISOLADO POR EMPRESA) */}
+              {activeTab === 'methodology' && (
+                <>
+                  {/* Orientações Metodológicas do Topo (com suporte a Concluir Etapa, Não se Aplica e nota editável na Etapa 1) */}
+                  <StepGuidance
+                    stepNumber={currentStep}
+                    title={activeGuidance.title}
+                    explanation={activeGuidance.explanation}
+                    questions={activeGuidance.questions}
+                    example={activeGuidance.example}
+                    showEditableNote={currentStep === 1}
+                    noteValue={companyStep1Notes[selectedCompanyId] || ''}
+                    onChangeNote={(val) => {
+                      setCompanyStep1Notes((prev) => ({ ...prev, [selectedCompanyId]: val }))
+                      if (activeCycleId) {
+                        scheduleAutoSave(`step1_note_${activeCycleId}`, () =>
+                          saveStep1Note(activeCycleId, val)
+                        )
+                      }
+                    }}
+                    isOptional={activeGuidance.isOptional}
+                    isCompleted={activeStepsStatus[currentStep] === 'completed'}
+                    isNotApplicable={activeStepsStatus[currentStep] === 'not_applicable'}
+                    onToggleCompleted={
+                      userRole === 'admin'
+                        ? () => {
+                            const currentSt = activeStepsStatus[currentStep]
+                            handleUpdateStepStatus(
+                              currentStep,
+                              currentSt === 'completed' ? 'in_progress' : 'completed'
+                            )
+                          }
+                        : undefined
+                    }
+                    onToggleNotApplicable={() => {
+                      const currentSt = activeStepsStatus[currentStep]
+                      handleUpdateStepStatus(
+                        currentStep,
+                        currentSt === 'not_applicable' ? 'in_progress' : 'not_applicable'
+                      )
+                    }}
+                  />
+
+                  {/* Renderização Condicional da Etapa Ativa (100% isolada por empresa + Auto-Save Supabase) */}
+                  {currentStep === 1 && (
+                    <Step1Learnings
+                      items={companyLearnings[selectedCompanyId] || []}
+                      onSave={(items) => {
+                        setCompanyLearnings((prev) => ({ ...prev, [selectedCompanyId]: items }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`learnings_${activeCycleId}`, () =>
+                            saveLearnings(activeCycleId, items)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 2 && (
+                    <Step2BCG
+                      items={companyBCG[selectedCompanyId] || []}
+                      onSave={(items) => {
+                        setCompanyBCG((prev) => ({ ...prev, [selectedCompanyId]: items }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`bcg_${activeCycleId}`, () =>
+                            saveBCGItems(activeCycleId, items)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 3 && (
+                    <Step3Identity
+                      data={companyIdentity[selectedCompanyId] || { mission: '', vision: '', values: [] }}
+                      onSave={(data) => {
+                        setCompanyIdentity((prev) => ({ ...prev, [selectedCompanyId]: data }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`identity_${activeCycleId}`, () =>
+                            saveIdentity(activeCycleId, data)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 4 && (
+                    <Step4SWOT
+                      items={companySWOT[selectedCompanyId] || []}
+                      onSave={(items) => {
+                        setCompanySWOT((prev) => ({ ...prev, [selectedCompanyId]: items }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`swot_${activeCycleId}`, () =>
+                            saveSWOTItems(activeCycleId, items)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 5 && (
+                    <Step5BSC
+                      objectives={companyBSC[selectedCompanyId] || []}
+                      onSave={(objs) => {
+                        setCompanyBSC((prev) => ({ ...prev, [selectedCompanyId]: objs }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`bsc_${activeCycleId}`, () =>
+                            saveBSCObjectives(activeCycleId, objs)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 6 && (
+                    <Step6SalesGoals
+                      monthlyValues={companySalesGoals[selectedCompanyId] || Array(12).fill(0)}
+                      onSave={(vals) => {
+                        setCompanySalesGoals((prev) => ({ ...prev, [selectedCompanyId]: vals }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`sales_${activeCycleId}`, () =>
+                            saveSalesGoals(activeCycleId, vals)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 8 && (
+                    <Step8PLR
+                      items={companyPLR[selectedCompanyId] || []}
+                      onSave={(items) => {
+                        setCompanyPLR((prev) => ({ ...prev, [selectedCompanyId]: items }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`plr_${activeCycleId}`, () =>
+                            savePLRItems(activeCycleId, items)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 10 && (
+                    <Step10ProcessCore
+                      processes={companyProcesses[selectedCompanyId] || []}
+                      onSave={(procs) => {
+                        setCompanyProcesses((prev) => ({ ...prev, [selectedCompanyId]: procs }))
+                        if (activeCycleId) {
+                          scheduleAutoSave(`processes_${activeCycleId}`, () =>
+                            saveProcessMappings(activeCycleId, procs)
+                          )
+                        }
+                      }}
+                    />
+                  )}
+                  {currentStep === 11 && (
+                    <Step11ActionPlan
+                      actions={activeActions}
+                      onUpdateActions={handleUpdateActions}
+                    />
+                  )}
 
               {/* Etapas 7 e 9 (Placeholder informativo para orçamento e satisfação) */}
               {(currentStep === 7 || currentStep === 9) && (
@@ -708,6 +1145,8 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
+          )}
+            </>
           )}
         </main>
       </div>
@@ -1056,6 +1495,16 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
+      )}
+      {observersCompanyId && (
+        <ObserversModal
+          isOpen={Boolean(observersCompanyId)}
+          companyId={observersCompanyId}
+          companyName={
+            companies.find((c) => c.id === observersCompanyId)?.name || activeGeneralData.companyName || 'Empresa'
+          }
+          onClose={() => setObserversCompanyId(null)}
+        />
       )}
     </div>
   )

@@ -3,19 +3,39 @@
 import React, { useState } from 'react'
 import { Target, Eye, Heart, Plus, X } from 'lucide-react'
 
-export function Step3Identity() {
-  const [mission, setMission] = useState(
-    'Fortalecer o crescimento dos clientes através de soluções móveis para os segmentos da cadeia de abastecimento.'
-  )
-  const [vision, setVision] = useState(
-    'Ser reconhecida como empresa líder em soluções móveis no mercado nacional, superando a receita líquida de 47 milhões até 2021.'
-  )
-  const [values, setValues] = useState<string[]>([
-    'Simplicidade nos relacionamentos',
-    'Respeito ao ser humano',
-    'Comprometimento com as demandas do cliente e com o resultado',
-    'Trabalho em equipe',
-  ])
+export interface IdentityData {
+  mission: string
+  vision: string
+  values: string[]
+}
+
+interface Step3IdentityProps {
+  data?: IdentityData
+  onSave?: (data: IdentityData) => void
+}
+
+export function Step3Identity({ data: controlledData, onSave }: Step3IdentityProps) {
+  const [localData, setLocalData] = useState<IdentityData>({
+    mission: '',
+    vision: '',
+    values: [],
+  })
+
+  const data = controlledData !== undefined ? controlledData : localData
+  const { mission, vision, values } = data
+
+  const updateData = (patch: Partial<IdentityData>) => {
+    const updated = { ...data, ...patch }
+    if (onSave) {
+      onSave(updated)
+    } else {
+      setLocalData(updated)
+    }
+  }
+
+  const setMission = (m: string) => updateData({ mission: m })
+  const setVision = (v: string) => updateData({ vision: v })
+  const setValues = (vals: string[]) => updateData({ values: vals })
   const [newValue, setNewValue] = useState('')
 
   const handleAddValue = (e: React.FormEvent) => {

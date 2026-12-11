@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { HelpCircle, ChevronDown, ChevronUp, ExternalLink, Lightbulb, CheckSquare } from 'lucide-react'
+import { HelpCircle, ChevronDown, ChevronUp, Lightbulb, CheckSquare, StickyNote } from 'lucide-react'
 
 interface StepGuidanceProps {
   stepNumber: number
@@ -9,8 +9,13 @@ interface StepGuidanceProps {
   explanation: string
   questions: string[]
   example?: string
+  showEditableNote?: boolean
+  noteValue?: string
+  onChangeNote?: (value: string) => void
   isOptional?: boolean
+  isCompleted?: boolean
   isNotApplicable?: boolean
+  onToggleCompleted?: () => void
   onToggleNotApplicable?: () => void
 }
 
@@ -20,8 +25,13 @@ export function StepGuidance({
   explanation,
   questions,
   example,
+  showEditableNote,
+  noteValue = '',
+  onChangeNote,
   isOptional,
+  isCompleted,
   isNotApplicable,
+  onToggleCompleted,
   onToggleNotApplicable,
 }: StepGuidanceProps) {
   const [isOpen, setIsOpen] = useState(true)
@@ -49,8 +59,24 @@ export function StepGuidance({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {onToggleCompleted && !isNotApplicable && (
+            <button
+              type="button"
+              onClick={onToggleCompleted}
+              className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition flex items-center gap-1.5 ${
+                isCompleted
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200'
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              {isCompleted ? 'Etapa Concluída' : 'Concluir Etapa'}
+            </button>
+          )}
+
           {isOptional && (
             <button
+              type="button"
               onClick={onToggleNotApplicable}
               className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition flex items-center gap-1.5 ${
                 isNotApplicable
@@ -90,17 +116,33 @@ export function StepGuidance({
             </ul>
           </div>
 
-          {/* Dica / Exemplo de Referência */}
-          {example && (
-            <div className="bg-white/80 p-3.5 rounded-xl border border-indigo-100/50">
+          {/* Campo Editável Livre (para Aprendizados) OU Dica / Exemplo de Referência */}
+          {showEditableNote ? (
+            <div className="bg-white/80 p-3.5 rounded-xl border border-indigo-100/50 flex flex-col">
               <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
-                <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-                Exemplo e Dica Metodológica:
+                <StickyNote className="w-3.5 h-3.5 text-indigo-600" />
+                Anotações Gerais / Observações Relevantes:
               </h4>
-              <p className="text-xs text-slate-600 leading-relaxed italic whitespace-pre-line">
-                {example}
-              </p>
+              <textarea
+                rows={4}
+                value={noteValue}
+                onChange={(e) => onChangeNote?.(e.target.value)}
+                placeholder="Preencha aqui qualquer informação, contexto ou ponto relevante que achar importante..."
+                className="w-full flex-1 text-xs p-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-y"
+              />
             </div>
+          ) : (
+            example && (
+              <div className="bg-white/80 p-3.5 rounded-xl border border-indigo-100/50">
+                <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
+                  <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
+                  Exemplo e Dica Metodológica:
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed italic whitespace-pre-line">
+                  {example}
+                </p>
+              </div>
+            )
           )}
         </div>
       )}

@@ -11,17 +11,22 @@ export interface BCGItem {
   quadrant: BCGQuadrant
 }
 
-export function Step2BCG() {
-  const [items, setItems] = useState<BCGItem[]>([
-    { id: '1', name: 'maxPedido (WinThor)', quadrant: 'cash_cow' },
-    { id: '2', name: 'maxGestão', quadrant: 'cash_cow' },
-    { id: '3', name: 'maxRoteirizador', quadrant: 'star' },
-    { id: '4', name: 'maxMotorista', quadrant: 'star' },
-    { id: '5', name: 'maxPronta Entrega', quadrant: 'dog' },
-    { id: '6', name: 'maxFarma', quadrant: 'dog' },
-    { id: '7', name: 'maxPedido (Outros ERPs)', quadrant: 'question_mark' },
-    { id: '8', name: 'maxPromotor', quadrant: 'question_mark' },
-  ])
+interface Step2BCGProps {
+  items?: BCGItem[]
+  onSave?: (items: BCGItem[]) => void
+}
+
+export function Step2BCG({ items: controlledItems, onSave }: Step2BCGProps) {
+  const [localItems, setLocalItems] = useState<BCGItem[]>([])
+  const items = controlledItems !== undefined ? controlledItems : localItems
+
+  const setItems = (updated: BCGItem[]) => {
+    if (onSave) {
+      onSave(updated)
+    } else {
+      setLocalItems(updated)
+    }
+  }
 
   const [newItemName, setNewItemName] = useState('')
   const [selectedQuadrant, setSelectedQuadrant] = useState<BCGQuadrant>('cash_cow')
